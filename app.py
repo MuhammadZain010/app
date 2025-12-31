@@ -1,136 +1,118 @@
 import streamlit as st
-import pandas as pd
-import time
-import matplotlib.pyplot as plt
-import random
+from algorithms.fifo import fifo_sim
+from algorithms.optimal import optimal_sim
+from algorithms.lru import lru_sim
+from styles import load_css
 
-st.set_page_config(page_title="CPU Scheduling Simulator", layout="wide")
+st.set_page_config(page_title="Page Replacement Visualizer", layout="wide")
+load_css(st)
 
-st.title("🎬 Live CPU Scheduling Simulation – SJF (Non-Preemptive)")
-st.write("Watch the CPU executing processes with a full animated Gantt chart!")
+st.title("📟 Page Replacement Visualizer")
 
-# ------------------ Input Section ------------------
-num = st.number_input("Number of processes", min_value=1, max_value=10, value=4)
+# Sidebar
+with st.sidebar:
+    algo = st.selectbox("Algorithm", ["FIFO", "Optimal","LRU"])
+    ref_input = st.text_input("Reference String", "7,0,1,2,0,3,0")
+    frames = st.number_input("Frames", 1, 10, 3)
 
-process_data = []
-for i in range(num):
-    col1, col2 = st.columns(2)
-    b = col1.number_input(f"Burst time of P{i+1}", min_value=1, value=4)
-    a = col2.number_input(f"Arrival time of P{i+1}", min_value=0, value=i)
-    process_data.append([f"P{i+1}", a, b])
+pages = [x.strip() for x in ref_input.split(",") if x.strip()]
 
-df = pd.DataFrame(process_data, columns=["Process", "Arrival", "Burst"])
-st.write("### Input Table")
-st.dataframe(df)
+# ✅ Session State init
+if "data" not in st.session_state:
+    st.session_state.data = None
+if "step" not in st.session_state:
+    st.session_state.step = 0
 
-# Unique colors for each process
-color_map = {}
-for p in df["Process"]:
-    color_map[p] = (random.random(), random.random(), random.random())  # RGB tuple
-
-
-# ------------------ Simulation Function ------------------
-def sjf_sim(df):
-
-    df = df.copy()
-    df["Remaining"] = df["Burst"]
-    df["Start"] = -1
-    df["Finish"] = -1
-
-    time_now = 0
-    completed = 0
-    n = len(df)
-
-    gantt_full = []  # store (pid, start, finish)
-
-    progress_area = st.empty()
-    chart_area = st.empty()
-
-    # Keep track of bars drawn so far
-    bars_drawn = []
-
-    while completed < n:
-
-        available = df[(df["Arrival"] <= time_now) & (df["Remaining"] > 0)]
-
-        if available.empty:
-            with progress_area.container():
-                st.subheader(f"⏳ CPU Idle at time {time_now}")
-            time.sleep(0.5)
-            time_now += 1
-            continue
-
-        # Select shortest burst
-        p = available.sort_values("Burst").iloc[0]
-        pid = p["Process"]
-
-        start = time_now
-        finish = time_now + p["Burst"]
-
-        df.loc[df["Process"] == pid, "Start"] = start
-        df.loc[df["Process"] == pid, "Finish"] = finish
-        df.loc[df["Process"] == pid, "Remaining"] = 0
-
-        # Animation – update step-by-step
-        for t in range(start, finish + 1):
-
-            with progress_area.container():
-                st.subheader(f"🟢 Running: **{pid}**")
-                st.write(f"Time: {t}")
-
-            # Draw full Gantt chart with all past bars
-            fig, ax = plt.subplots(figsize=(12, 2))
-
-            # Draw already completed bars
-            for (pp, s, f) in bars_drawn:
-                ax.barh("CPU", f - s, left=s, color=color_map[pp], edgecolor="black")
-                ax.text(s + (f - s)/2, 0, pp, ha="center", va="center", color="white")
-
-            # Draw growing bar of current process
-            ax.barh("CPU", t - start, left=start, color=color_map[pid], edgecolor="black")
-            ax.text(start + max((t - start)/2, 0.1), 0, pid, ha="center", va="center", color="white")
-
-            ax.set_xlim(0, finish + 2)
-            ax.set_yticks([])
-            ax.set_xlabel("Time")
-            ax.set_title("Live Gantt Chart Simulation")
-
-            chart_area.pyplot(fig)
-            plt.close(fig)
-            time.sleep(0.5)
-
-        # After process completes, add final bar
-        bars_drawn.append((pid, start, finish))
-        gantt_full.append((pid, start, finish))
-
-        time_now = finish
-        completed += 1
-
-    return df, gantt_full
+# Run button
+if st.button("Run"):
+    if algo == "FIFO":
+        st.session_state.data = fifo_sim(pages, frames)
+        st.session_state.step = 0
+    elif algo == "LRU":
+        st.session_state.data = lru_sim(pages, frames)
+        st.session_state.step = 0
+    elif algo == "Optimal":
+        st.session_state.data = optimal_sim(pages, frames)
+        st.session_state.step = 0
 
 
-# ------------------ Run Simulation ------------------
-if st.button("Start Simulation 🚀"):
-    result, gantt = sjf_sim(df)
+# --- UI Layout ---
+if st.session_state.data:
+    data = st.session_state.data
+    curr = st.session_state.step
 
-    result["Waiting"] = result["Finish"] - result["Arrival"] - result["Burst"]
-    result["Turnaround"] = result["Finish"] - result["Arrival"]
+    # Navigation Buttons
+    c1, c2, c3 = st.columns([1, 2, 1])
+    with c1:
+        if st.button("⬅️ Previous") and curr > 0:
+            st.session_state.step -= 1
+            st.rerun()
+    with c2:
+        st.markdown(f"<h3 style='text-align: center;'>Step {curr + 1} / {len(data)}</h3>", unsafe_allow_html=True)
+    with c3:
+        if st.button("Next ➡️") and curr < len(data) - 1:
+            st.session_state.step += 1
+            st.rerun()
 
-    st.success("Simulation Complete!")
+    st.divider()
 
-    st.write("### Final Result Table")
-    st.dataframe(result)
+    # Row 1: Reference String
+    st.markdown("<p class='label-text'>Reference String</p>", unsafe_allow_html=True)
+    ref_cols = st.columns(len(data))
+    for i in range(len(data)):
+        active_class = "current-bg" if i == curr else ""
+        ref_cols[i].markdown(
+            f"<div class='page-box {active_class}'>{data[i]['page']}</div>",
+            unsafe_allow_html=True
+        )
 
-    # Final full Gantt chart
-    st.write("### 🟦 Final Complete Gantt Chart")
+    st.write("")
 
-    fig, ax = plt.subplots(figsize=(12, 2))
-    for (pid, start, finish) in gantt:
-        ax.barh("CPU", finish - start, left=start, color=color_map[pid], edgecolor="black")
-        ax.text(start + (finish - start)/2, 0, pid, ha="center", va="center", color="white")
+    # Row 2: Frames
+    st.markdown("<p class='label-text'>Frames State</p>", unsafe_allow_html=True)
+    for f_idx in range(frames):
+        f_cols = st.columns(len(data))
+        for s_idx in range(curr + 1):
+            val = data[s_idx]['frames'][f_idx]
+            bg = "empty-bg"
+            if val is not None:
+                bg = "replaced-bg" if (
+                    not data[s_idx]['hit']
+                    and data[s_idx]['replaced_idx'] == f_idx
+                ) else ""
+            display_val = val if val is not None else "-"
+            f_cols[s_idx].markdown(
+                f"<div class='page-box {bg}'>{display_val}</div>",
+                unsafe_allow_html=True
+            )
 
-    ax.set_xlabel("Time")
-    ax.set_yticks([])
-    ax.set_title("Final Gantt Chart — SJF (Non-Preemptive)")
-    st.pyplot(fig)
-    plt.close(fig)   # <-- VERY IMPORTAN
+    st.write("")
+
+    # Row 3: Hit/Miss
+    st.markdown("<p class='label-text'>Status (Hit/Miss)</p>", unsafe_allow_html=True)
+    res_cols = st.columns(len(data))
+    faults = 0
+    for s_idx in range(curr + 1):
+        is_hit = data[s_idx]['hit']
+        status_char = "H" if is_hit else "M"
+        status_bg = "hit-bg" if is_hit else "miss-bg"
+        res_cols[s_idx].markdown(
+            f"<div class='page-box {status_bg}'>{status_char}</div>",
+            unsafe_allow_html=True
+        )
+        if not is_hit:
+            faults += 1
+
+    # Final Stats
+    st.divider()
+    sc1, sc2 = st.columns(2)
+    sc1.metric("Page Faults", faults)
+    sc2.metric("Page Hits", (curr + 1) - faults)
+
+    if data[curr]['hit']:
+        st.success(f"Step {curr+1}: Page {data[curr]['page']} already in memory (Hit!)")
+    else:
+        st.error(
+            f"Step {curr+1}: Page {data[curr]['page']} loaded into "
+            f"Frame {data[curr]['replaced_idx'] + 1} (Miss!)"
+        )
